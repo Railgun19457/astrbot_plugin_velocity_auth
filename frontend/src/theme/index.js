@@ -5,10 +5,8 @@ import {
   mdiAccountMultipleOutline,
   mdiAccountOffOutline,
   mdiAlertCircleOutline,
-  mdiArrowLeft,
   mdiCheckCircleOutline,
   mdiClose,
-  mdiContentCopy,
   mdiFileDocumentOutline,
   mdiKeyOutline,
   mdiLockOpenVariantOutline,
@@ -16,13 +14,16 @@ import {
   mdiMagnify,
   mdiRefresh,
   mdiServerNetwork,
-  mdiShieldAccountOutline,
   mdiViewDashboardOutline,
 } from "@mdi/js";
 
-// 与 AstrBot dashboard/src/theme 保持一致
+// Synced with AstrBot 4.30 dashboard/src/theme/LightTheme.ts.
 const PurpleTheme = {
   dark: false,
+  variables: {
+    "border-color": "#1e88e5",
+    "carousel-control-size": 10,
+  },
   colors: {
     primary: "#3c96ca",
     secondary: "#2f86bd",
@@ -46,7 +47,10 @@ const PurpleTheme = {
     containerBg: "#fffffff4",
     surface: "#fff",
     "on-surface-variant": "#fff",
-    background: "#ffffff",
+    gray100: "#fafafacc",
+    primary200: "#90caf9",
+    secondary200: "#8cc4e1",
+    background: "#f8f9fb",
     overlay: "#ffffffaa",
     codeBg: "#ececec",
     preBg: "rgb(249, 249, 249)",
@@ -56,8 +60,13 @@ const PurpleTheme = {
   },
 };
 
+// Synced with AstrBot 4.30 dashboard/src/theme/DarkTheme.ts.
 const PurpleThemeDark = {
   dark: true,
+  variables: {
+    "border-color": "#3c96ca",
+    "carousel-control-size": 10,
+  },
   colors: {
     primary: "#5ba4d4",
     secondary: "#4a95c4",
@@ -81,6 +90,9 @@ const PurpleThemeDark = {
     containerBg: "#1a1a1a",
     surface: "#242424",
     "on-surface-variant": "#e0e0e0",
+    gray100: "#cccccccc",
+    primary200: "#84c9ea",
+    secondary200: "#8cc4e1",
     background: "#1a1a1a",
     overlay: "#111111aa",
     codeBg: "#282833",
@@ -95,9 +107,7 @@ export const aliases = {
   ...baseAliases,
   refresh: mdiRefresh,
   close: mdiClose,
-  copy: mdiContentCopy,
   search: mdiMagnify,
-  back: mdiArrowLeft,
   dashboard: mdiViewDashboardOutline,
   accounts: mdiAccountMultipleOutline,
   account: mdiAccountCircleOutline,
@@ -107,7 +117,6 @@ export const aliases = {
   unlock: mdiLockOpenVariantOutline,
   password: mdiKeyOutline,
   kick: mdiAccountOffOutline,
-  shield: mdiShieldAccountOutline,
   success: mdiCheckCircleOutline,
   error: mdiAlertCircleOutline,
 };
@@ -123,11 +132,10 @@ export const vuetify = createVuetify({
     sets: { mdi },
   },
   defaults: {
-    VCard: { rounded: "lg" },
+    VCard: { rounded: "xl" },
     VTextField: { rounded: "lg" },
-    VTextarea: { rounded: "lg" },
-    VSelect: { rounded: "lg" },
-    VAutocomplete: { rounded: "lg" },
+    VSelect: { rounded: "lg", menuProps: { offset: 6, maxHeight: 320 } },
+    VAutocomplete: { rounded: "lg", menuProps: { offset: 6, maxHeight: 320 } },
     VSnackbar: { elevation: 6, rounded: "lg" },
     VTooltip: { location: "top" },
     VDialog: { maxWidth: 460 },

@@ -1,127 +1,117 @@
 <template>
   <div>
-    <div class="section-head">
+    <div class="section-toolbar">
       <div>
         <h2 class="section-title">{{ t("overview.statsTitle", "服务器概览") }}</h2>
-        <div class="section-caption mt-1">{{ rangeCaption }}</div>
+        <div class="section-subtitle">{{ rangeCaption }}</div>
       </div>
-      <v-select
-        v-model="days"
-        :items="dayOptions"
-        density="compact"
-        variant="outlined"
-        hide-details
-        style="max-width: 168px"
-        :loading="loading"
-        @update:model-value="load"
+      <div class="range-switch" role="group">
+        <button
+          v-for="option in dayOptions"
+          :key="option.value"
+          type="button"
+          class="range-chip"
+          :class="{ active: days === option.value }"
+          :disabled="loading"
+          @click="selectDays(option.value)"
+        >
+          {{ option.title }}
+        </button>
+      </div>
+    </div>
+
+    <div class="overview-grid">
+      <StatCard
+        :label="t('overview.accountsTotal', '账号总数')"
+        :value="data?.accounts_total ?? '--'"
+        :meta="accountMeta"
+        icon="$accounts"
+      />
+      <StatCard
+        :label="t('overview.online', '当前在线')"
+        :value="data?.online ?? '--'"
+        :meta="botMeta"
+        icon="$sessions"
+      />
+      <StatCard
+        :label="t('overview.dau', '日活（24h）')"
+        :value="activity.dau ?? '--'"
+        :meta="`周活 ${activity.wau ?? '-'} · 月活 ${activity.mau ?? '-'}`"
+        icon="$dashboard"
+      />
+      <StatCard
+        :label="t('overview.logins24h', '近 24h 登录')"
+        :value="loginCount('24h')"
+        :meta="`注册 ${registeredCount('24h')}`"
+        icon="$success"
       />
     </div>
 
-    <v-row dense>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.accountsTotal', '账号总数')"
-          :value="data?.accounts_total ?? '--'"
-          :meta="accountMeta"
-          icon="$accounts"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.online', '当前在线')"
-          :value="data?.online ?? '--'"
-          :meta="botMeta"
-          icon="$sessions"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.dau', '日活（24h）')"
-          :value="activity.dau ?? '--'"
-          :meta="`周活 ${activity.wau ?? '-'} · 月活 ${activity.mau ?? '-'}`"
-          icon="$dashboard"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.logins24h', '近 24h 登录')"
-          :value="loginCount('24h')"
-          :meta="`注册 ${registeredCount('24h')}`"
-          icon="$success"
-        />
-      </v-col>
-    </v-row>
-
-    <v-card variant="outlined" class="rounded-lg mt-4">
-      <div class="card-title-row">
-        <span class="card-title-text">{{ t("overview.dailyTrend", "每日活跃趋势") }}</span>
-        <span class="section-caption">{{ trendCaption }}</span>
+    <section class="stat-card panel-card trend-panel">
+      <div class="card-head">
+        <div>
+          <div class="section-title">{{ t("overview.dailyTrend", "每日活跃趋势") }}</div>
+          <div class="section-subtitle">{{ trendCaption }}</div>
+        </div>
+        <div v-if="trendPoints.length" class="section-metric">
+          <span class="metric-label">区间峰值</span>
+          <span class="metric-value">{{ peakActive }}</span>
+        </div>
       </div>
-      <v-divider />
-      <v-card-text class="pa-4">
-        <TrendLineChart
-          :points="trendPoints"
+
+      <div v-if="loading && !trendPoints.length" class="loading-wrap">
+        <v-progress-circular indeterminate color="grey-darken-1" />
+      </div>
+      <TrendLineChart
+        v-else
+        :points="trendPoints"
+        :height="248"
+        :empty-text="t('overview.noData', '暂无统计数据')"
+      />
+    </section>
+
+    <div class="panel-grid panel-grid--equal">
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">{{ t("overview.statusChart", "账号状态") }}</div>
+        </div>
+        <DonutChart
+          :items="statusItems"
+          :total-label="t('overview.accountsTotal', '账号总数')"
           :empty-text="t('overview.noData', '暂无统计数据')"
         />
-      </v-card-text>
-    </v-card>
+      </section>
 
-    <v-row dense class="mt-1">
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.statusChart", "账号状态") }}</span>
-          </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <DonutChart
-              :items="statusItems"
-              :total-label="t('overview.accountsTotal', '账号总数')"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.bindingChart", "渠道绑定") }}</span>
-          </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <BarList
-              :items="bindingItems"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.loginChart", "成功登录") }}</span>
-          </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <BarList :items="loginItems" :empty-text="t('overview.noData', '暂无统计数据')" />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.registerChart", "注册数") }}</span>
-          </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <BarList
-              :items="registeredItems"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">{{ t("overview.bindingChart", "渠道绑定") }}</div>
+        </div>
+        <BarList
+          :items="bindingItems"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">{{ t("overview.loginChart", "成功登录") }}</div>
+        </div>
+        <BarList
+          :items="loginItems"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">{{ t("overview.registerChart", "注册数") }}</div>
+        </div>
+        <BarList
+          :items="registeredItems"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+    </div>
   </div>
 </template>
 
@@ -165,6 +155,10 @@ const trendPoints = computed(() =>
   })),
 );
 
+const peakActive = computed(() =>
+  trendPoints.value.reduce((max, pt) => Math.max(max, Number(pt.value) || 0), 0),
+);
+
 const rangeCaption = computed(
   () => `数据窗口：${dayOptions.find((item) => item.value === days.value)?.title || "-"}`,
 );
@@ -197,6 +191,14 @@ function registeredCount(window) {
   return hit ? hit.count : 0;
 }
 
+function selectDays(nextDays) {
+  if (days.value === nextDays) {
+    return;
+  }
+  days.value = nextDays;
+  load();
+}
+
 async function load() {
   loading.value = true;
   try {
@@ -217,3 +219,9 @@ watch(
   { immediate: true },
 );
 </script>
+
+<style scoped>
+.trend-panel {
+  margin-bottom: 20px;
+}
+</style>

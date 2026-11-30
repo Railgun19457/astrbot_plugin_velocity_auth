@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="bar-list">
     <div v-if="!items.length" class="empty-line">{{ emptyText }}</div>
     <div v-for="item in items" :key="item.name" class="bar-row">
       <div class="bar-head">
@@ -31,7 +31,7 @@ const percent = (count) =>
 
 <style scoped>
 .bar-row + .bar-row {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .bar-head {
@@ -39,41 +39,49 @@ const percent = (count) =>
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .bar-name {
-  font-size: 0.82rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--stats-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .bar-value {
-  font-size: 0.75rem;
-  color: rgba(var(--v-theme-on-surface), 0.55);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--stats-muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .bar-track {
-  height: 6px;
-  border-radius: 3px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
+  height: 7px;
+  border-radius: 999px;
+  background: var(--stats-border);
   overflow: hidden;
 }
 
 .bar-fill {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: rgb(var(--v-theme-primary));
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--v-theme-primary), 0.78),
+    rgb(var(--v-theme-primary))
+  );
   transition: width 0.3s ease;
 }
 
 .empty-line {
   padding: 40px 0;
   text-align: center;
-  font-size: 0.8rem;
-  color: rgba(var(--v-theme-on-surface), 0.45);
+  font-size: 14px;
+  color: var(--stats-muted);
 }
 </style>
