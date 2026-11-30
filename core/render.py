@@ -25,6 +25,7 @@ from .models import (
     LookupView,
     StatsView,
 )
+
 FONT_CACHE_DIR_NAME = "fonts"
 CHINESE_FONT_FILENAME = "wqy-microhei.ttc"
 CHINESE_FONT_URLS = (
@@ -95,65 +96,81 @@ class TypstRenderer:
         self._temp_dir = temp_dir
         self._settings = settings
         self._fonts: FontResolution | None = None
+        self._font_lock = asyncio.Lock()
         self._lock = asyncio.Lock()
 
     def update_settings(self, settings: PluginSettings) -> None:
         """热更新配置（字体的解析结果在下次渲染时重算）。"""
-        if settings.render.font_paths != self._settings.render.font_paths:
+        if (
+            settings.render.font_paths != self._settings.render.font_paths
+            or settings.render.auto_download_font != self._settings.render.auto_download_font
+        ):
             self._fonts = None
         self._settings = settings
 
     # ------------------------------------------------------------------ 字体
 
-    def resolve_fonts(self) -> FontResolution:
+    async def resolve_fonts(self) -> FontResolution:
         if self._fonts is not None:
             return self._fonts
 
-        dirs: list[str] = []
-        families: list[str] = []
+        async with self._font_lock:
+            if self._fonts is not None:
+                return self._fonts
 
-        for configured in self._settings.render.font_paths:
-            path = Path(configured)
-            if path.is_dir():
-                dirs.append(str(path))
-            elif path.is_file():
-                dirs.append(str(path.parent))
+            render_settings = self._settings.render
+            dirs: list[str] = []
+            families: list[str] = []
 
-        cached = self._data_dir / FONT_CACHE_DIR_NAME
-        cached_font = cached / CHINESE_FONT_FILENAME
-        if cached_font.exists():
-            dirs.append(str(cached))
-            families.append("WenQuanYi Micro Hei")
+            for configured in render_settings.font_paths:
+                path = Path(configured)
+                if path.is_dir():
+                    dirs.append(str(path))
+                elif path.is_file():
+                    dirs.append(str(path.parent))
 
-        for raw_path, family in FONT_CANDIDATES:
-            path = Path(raw_path)
-            if path.is_file():
-                dirs.append(str(path.parent))
-                families.append(family)
-
-        if not dirs and self._settings.render.auto_download_font:
-            downloaded = self._download_font(cached_font)
-            if downloaded is not None:
-                dirs.append(str(downloaded.parent))
+            cached = self._data_dir / FONT_CACHE_DIR_NAME
+            cached_font = cached / CHINESE_FONT_FILENAME
+            if cached_font.exists():
+                dirs.append(str(cached))
                 families.append("WenQuanYi Micro Hei")
 
-        if not dirs:
-            logger.warning(
-                "[VelocityAuth] 未找到中文字体，图片渲染将回退为文本；"
-                "可在插件配置的“中文字体目录”里手动指定。"
-            )
+            for raw_path, family in FONT_CANDIDATES:
+                path = Path(raw_path)
+                if path.is_file():
+                    dirs.append(str(path.parent))
+                    families.append(family)
 
-        ordered: list[str] = []
-        for family in (*families, *FALLBACK_FAMILIES):
-            if family not in ordered:
-                ordered.append(family)
-        self._fonts = FontResolution(
-            font_dirs=tuple(dict.fromkeys(dirs)), families=tuple(ordered)
-        )
-        logger.info(
-            "[VelocityAuth] Typst 字体目录：%s", "、".join(self._fonts.font_dirs) or "(系统字体)"
-        )
-        return self._fonts
+            if not dirs and render_settings.auto_download_font:
+                downloaded = await asyncio.to_thread(self._download_font, cached_font)
+                if downloaded is not None:
+                    dirs.append(str(downloaded.parent))
+                    families.append("WenQuanYi Micro Hei")
+
+            if not dirs:
+                logger.warning(
+                    "[VelocityAuth] 未找到中文字体，图片渲染将回退为文本；"
+                    "可在插件配置的“中文字体目录”里手动指定。"
+                )
+
+            ordered: list[str] = []
+            for family in (*families, *FALLBACK_FAMILIES):
+                if family not in ordered:
+                    ordered.append(family)
+            resolved = FontResolution(
+                font_dirs=tuple(dict.fromkeys(dirs)), families=tuple(ordered)
+            )
+            if (
+                render_settings.font_paths == self._settings.render.font_paths
+                and render_settings.auto_download_font
+                == self._settings.render.auto_download_font
+            ):
+                self._fonts = resolved
+            logger.info(
+                "[VelocityAuth] Typst 字体目录：%s",
+                "、".join(resolved.font_dirs) or "(系统字体)",
+            )
+            return resolved
 
     def _download_font(self, target: Path) -> Path | None:
         if target.exists():
@@ -195,7 +212,7 @@ class TypstRenderer:
             logger.warning("[VelocityAuth] 缺少模板文件：%s", template_path)
             return None
 
-        fonts = self.resolve_fonts()
+        fonts = await self.resolve_fonts()
         theme = {
             "font_families": list(fonts.families),
             "page_width": PAGE_WIDTH_PT,
