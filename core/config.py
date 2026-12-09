@@ -11,7 +11,7 @@ from astrbot.api import logger
 from .models import ServerTemplate
 
 DEFAULT_SUCCESS_TEXT = "✅ 验证成功，请在游戏内继续操作。"
-DEFAULT_FAILED_TEXT = "❌ 验证码无效或已过期。"
+DEFAULT_FAILED_TEXT = "❌ 验证未通过，请使用对应的已绑定账号发送有效验证码。"
 MATCH_MODES = ("contains", "exact")
 
 
@@ -141,6 +141,7 @@ def _parse_template(index: int, value: Any) -> ServerTemplate | None:
         match_mode=match_mode,
         success_text=_as_text(raw.get("success_text"), DEFAULT_SUCCESS_TEXT),
         failed_text=_as_text(raw.get("failed_text"), DEFAULT_FAILED_TEXT),
+        allow_auto_qq_mapping=_as_bool(raw.get("allow_auto_qq_mapping"), default=False),
     )
 
 

@@ -67,12 +67,18 @@
           },
           "verify_umos": {
             "description": "验证会话 UMO 列表",
-            "hint": "监听这些会话的消息，命中待验证码时上报服务端。例如 aiocqhttp:GroupMessage:123456。注意：AstrBot 只会把「唤醒」了机器人的消息交给插件，因此玩家需要 @机器人 或在消息前加唤醒词。",
+            "hint": "在目标会话发送 vauth 会话获取 UMO。QQ 官机和 OneBot 会根据消息来源自动识别，可填入同一模板。玩家需要 @机器人 或在消息前加唤醒词。",
             "type": "list",
             "items": {
               "type": "string"
             },
             "default": []
+          },
+          "allow_auto_qq_mapping": {
+            "description": "允许自动确认的 QQ 映射用于验证",
+            "hint": "启用后也接受 QQ 官机增强自动确认的记录。自动匹配会根据头像、昵称等信息推断 QQ 号，此选项会影响游戏账号验证。",
+            "type": "bool",
+            "default": false
           },
           "admin_umos": {
             "description": "管理会话 UMO 列表",
@@ -100,7 +106,7 @@
             "description": "验证失败提示",
             "hint": "服务端未消费验证码时发送。留空则不发送。",
             "type": "string",
-            "default": "❌ 验证码无效或已过期。"
+            "default": "❌ 验证未通过，请使用对应的已绑定账号发送有效验证码。"
           }
         }
       }

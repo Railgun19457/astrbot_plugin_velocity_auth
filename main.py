@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import string
+import time
+from functools import partial
 from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
@@ -32,6 +34,15 @@ from .core.render import TypstRenderer
 from .core.state import StateStore
 
 PLUGIN_NAME = "astrbot_plugin_velocity_auth"
+QQ_OFFICIAL_PLATFORMS = {"qq_official", "qq_official_webhook"}
+QQ_MAPPING_WAIT_SECONDS = 8.0
+QQ_MAPPING_RETRY_SECONDS = 1.0
+QQ_AUTO_MAPPING_SOURCES = {
+    "avatar_match",
+    "event_match",
+    "official_members_sync",
+    "speak_time_match",
+}
 
 UUID_HEX_LENGTH = 32
 HEX_DIGITS = set("0123456789abcdefABCDEF")
@@ -175,41 +186,115 @@ class VelocityAuthPlugin(Star):
         text = (event.get_message_str() or "").strip()
         if not text:
             return
-        record = self.manager.match_message(
-            umo=event.unified_msg_origin,
-            text=text,
-            sender_id=str(event.get_sender_id()),
-            sender_name=event.get_sender_name() or "",
-            group_id=str(event.get_group_id() or ""),
-        )
+        record = self.manager.match_message(event.unified_msg_origin, text)
         if record is None:
             return
-        # 验证码消息不再触发其它插件或 LLM
-        event.stop_event()
-        if not await self.manager.report_matched(record):
-            self.manager.cancel_code(record.code, record.server_key)
-            await self._reply(
-                record.matched_umo,
-                f"验证码上报失败，请在游戏内稍后重试（{record.code}）。",
+
+        subject = str(event.get_sender_id() or "").strip()
+        is_official = event.get_platform_name() in QQ_OFFICIAL_PLATFORMS
+        reply = partial(self._reply, event.unified_msg_origin)
+        if is_official:
+            raw_message = event.message_obj.raw_message
+            author = getattr(raw_message, "author", None)
+            openid = getattr(author, "member_openid", None) or getattr(
+                author, "user_openid", None
             )
+            if not openid or subject != str(openid):
+                return
+            reply = partial(self._reply_to_official_event, event)
+        # 验证码消息不再触发其它插件或 LLM。
+        event.stop_event()
+        if is_official:
+            subject, error = await self._resolve_official_subject(
+                event.get_platform_id(), subject, record
+            )
+            if error:
+                if self.manager.can_claim_match(record):
+                    await reply(error)
+                return
+
+        if not subject or not self.manager.claim_match(
+            record,
+            subject=subject,
+            display_name=event.get_sender_name() or "",
+            group_id=str(event.get_group_id() or ""),
+            reply=reply,
+        ):
+            return
+        if not await self.manager.report_matched(record):
+            self.manager.discard_code(record)
+            await reply("验证码上报失败，请在游戏内稍后重试。")
+
+    async def _resolve_official_subject(
+        self, platform_id: str, openid: str, record: PendingCode
+    ) -> tuple[str, str]:
+        """等待当前官机实例产生可用于验证的 QQ 映射。"""
+        timeout = min(QQ_MAPPING_WAIT_SECONDS, record.expires_at - time.time())
+        if timeout <= 0:
+            return "", ""
+        try:
+            async with asyncio.timeout(timeout):
+                while self.manager.can_claim_match(record):
+                    meta = self.context.get_registered_star(
+                        "astrbot_plugin_qq_official_plus"
+                    )
+                    api = (
+                        getattr(meta.star_cls, "public_api", None)
+                        if meta and meta.activated
+                        else None
+                    )
+                    get_mapping = getattr(api, "get_mapping", None)
+                    if not callable(get_mapping):
+                        return "", "当前官机无法查询 QQ 映射，请联系管理员启用 QQ 官机增强。"
+                    try:
+                        mapping = await get_mapping(platform_id, openid)
+                    except Exception:  # noqa: BLE001
+                        logger.debug(
+                            "[VelocityAuth] 查询官机 QQ 映射失败（平台实例 %s）",
+                            platform_id,
+                            exc_info=True,
+                        )
+                        mapping = None
+                    if mapping is not None and mapping.status == "confirmed":
+                        trusted_source = mapping.source == "manual" or (
+                            record.allow_auto_qq_mapping
+                            and mapping.source in QQ_AUTO_MAPPING_SOURCES
+                        )
+                        qq = mapping.qq.strip()
+                        if trusted_source and qq.isascii() and qq.isdecimal():
+                            return qq, ""
+                    await asyncio.sleep(QQ_MAPPING_RETRY_SECONDS)
+        except TimeoutError:
+            pass
+        return (
+            "",
+            "等待 QQ 映射超时，请稍后重试，或联系管理员在 QQ 官机增强核对并手动保存映射。",
+        )
 
     async def _on_matched_ack(
         self, template: ServerTemplate, record: PendingCode, consumed: bool
     ) -> None:
         """服务端确认消费结果后，在验证会话里回一条提示。"""
         text = template.success_text if consumed else template.failed_text
-        if not text or not record.matched_umo:
+        if not text or record.reply is None:
             return
-        await self._reply(
-            record.matched_umo,
+        await record.reply(
             self._format_text(
                 text,
                 name=record.display_name or record.subject,
                 subject=record.subject,
                 code=record.code,
                 server=template.name,
-            ),
+            )
         )
+
+    async def _reply_to_official_event(
+        self, event: AstrMessageEvent, text: str
+    ) -> None:
+        try:
+            await event.send(MessageChain([Plain(text)]))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[VelocityAuth] 回复官机验证消息失败：%s", exc)
 
     async def _reply(self, umo: str, text: str) -> None:
         try:

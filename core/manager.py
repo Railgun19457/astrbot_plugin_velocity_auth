@@ -13,7 +13,7 @@ import random
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from astrbot.api import logger
@@ -268,10 +268,13 @@ class ServerManager(ClientHooks):
             provider=template.provider,
             expires_at=now + max(1, ttl),
             registered_at=now,
+            allow_auto_qq_mapping=template.allow_auto_qq_mapping,
         )
 
-    def cancel_code(self, code: str, server_key: str) -> None:
-        self._pending.pop((server_key, code), None)
+    def discard_code(self, record: PendingCode) -> None:
+        key = (record.server_key, record.code)
+        if self._pending.get(key) is record:
+            self._pending.pop(key)
 
     def code_for(self, template: ServerTemplate, code: str) -> PendingCode | None:
         return self._pending.get((template.key, code))
@@ -281,10 +284,8 @@ class ServerManager(ClientHooks):
         for key in [key for key, value in self._pending.items() if value.expired(now)]:
             self._pending.pop(key, None)
 
-    def match_message(
-        self, umo: str, text: str, sender_id: str, sender_name: str, group_id: str
-    ) -> PendingCode | None:
-        """在验证会话里查找命中的待验证码；返回命中的记录（已标记 matched）。"""
+    def match_message(self, umo: str, text: str) -> PendingCode | None:
+        """按会话和文本查找待验证码，身份解析后再认领。"""
         if not text:
             return None
         self.purge_expired()
@@ -307,24 +308,44 @@ class ServerManager(ClientHooks):
                         rf"(?<![A-Za-z0-9_-]){re.escape(code)}(?![A-Za-z0-9_-])", text
                     )
                 )
-            if not hit:
-                continue
-            record.matched = True
-            record.matched_umo = umo
-            record.subject = sender_id
-            record.display_name = sender_name
-            record.group_id = group_id
-            return record
+            if hit:
+                return record
         return None
+
+    def can_claim_match(self, record: PendingCode) -> bool:
+        key = (record.server_key, record.code)
+        return (
+            self._pending.get(key) is record
+            and not record.matched
+            and not record.expired(time.time())
+        )
+
+    def claim_match(
+        self,
+        record: PendingCode,
+        *,
+        subject: str,
+        display_name: str,
+        group_id: str,
+        reply: Callable[[str], Awaitable[None]],
+    ) -> bool:
+        """异步解析身份后，检查验证码仍有效并占用一次上报机会。"""
+        if not self.can_claim_match(record):
+            return False
+        record.matched = True
+        record.subject = subject
+        record.display_name = display_name
+        record.group_id = group_id
+        record.reply = reply
+        return True
 
     async def report_matched(self, record: PendingCode) -> bool:
         """上报命中；成功返回 True。"""
         runtime = self._runtimes.get(record.server_key)
         if runtime is None or not runtime.client.ready:
             logger.warning(
-                "[VelocityAuth] 模板 %s 已断开，无法上报命中 %s",
+                "[VelocityAuth] 模板 %s 已断开，无法上报验证码命中",
                 record.server_key,
-                record.code,
             )
             return False
         try:
@@ -338,10 +359,8 @@ class ServerManager(ClientHooks):
             logger.warning("[VelocityAuth] 上报命中失败：%s", exc)
             return False
         logger.info(
-            "[VelocityAuth] 模板 %s 上报命中 code=%s subject=%s",
+            "[VelocityAuth] 模板 %s 已上报验证码命中",
             runtime.name,
-            record.code,
-            record.subject,
         )
         return True
 
@@ -607,29 +626,39 @@ class ServerManager(ClientHooks):
         return True
 
     async def on_verify_cancel(self, client: VelocityAuthClient, code: str) -> None:
-        self.cancel_code(code, client.template.key)
+        record = self.code_for(client.template, code)
+        if record is None:
+            return
+        if record.matched:
+            # The server can cancel the watch before acknowledging our report.
+            record.cancelled = True
+        else:
+            self.discard_code(record)
+
     async def on_matched_ack(
         self, client: VelocityAuthClient, code: str, consumed: bool
     ) -> None:
         template = client.template
-        record = self._pending.pop((template.key, code), None)
-        if record is None:
+        key = (template.key, code)
+        record = self._pending.get(key)
+        if record is None or not record.matched:
             return
-        record.matched = True
-        if consumed:
-            logger.info(
-                "[VelocityAuth] 模板 %s 验证码 %s 已消费（subject=%s）",
-                template.name,
-                code,
-                record.subject,
-            )
+        if consumed or record.cancelled or record.expired(time.time()):
+            self._pending.pop(key)
         else:
-            logger.info(
-                "[VelocityAuth] 模板 %s 验证码 %s 未被消费（subject=%s）",
-                template.name,
-                code,
-                record.subject,
+            self._pending[key] = replace(
+                record,
+                matched=False,
+                reply=None,
+                subject="",
+                display_name="",
+                group_id="",
             )
+        logger.info(
+            "[VelocityAuth] 模板 %s %s",
+            template.name,
+            "已消费验证码" if consumed else "拒绝了验证码上报",
+        )
         if self._on_matched is not None:
             await self._on_matched(template, record, consumed)
 

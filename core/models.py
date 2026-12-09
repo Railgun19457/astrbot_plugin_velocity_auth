@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,6 +43,7 @@ class ServerTemplate:
     match_mode: str = "contains"
     success_text: str = ""
     failed_text: str = ""
+    allow_auto_qq_mapping: bool = False
 
     @property
     def key(self) -> str:
@@ -72,6 +74,7 @@ class ServerTemplate:
             self.match_mode,
             self.success_text,
             self.failed_text,
+            self.allow_auto_qq_mapping,
         )
 
     def scopes(self) -> str:
@@ -94,13 +97,15 @@ class PendingCode:
     expires_at: float
     registered_at: float
     matched: bool = False
-    matched_umo: str = ""
+    cancelled: bool = False
+    reply: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
     subject: str = ""
     display_name: str = ""
     group_id: str = ""
+    allow_auto_qq_mapping: bool = False
 
     def expired(self, now: float) -> bool:
-        return now > self.expires_at
+        return now >= self.expires_at
 
 
 @dataclass(slots=True)
