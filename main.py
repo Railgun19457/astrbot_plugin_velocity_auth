@@ -35,6 +35,12 @@ from .core.state import StateStore
 
 PLUGIN_NAME = "astrbot_plugin_velocity_auth"
 QQ_OFFICIAL_PLATFORMS = {"qq_official", "qq_official_webhook"}
+QQ_OFFICIAL_PLUS_PLUGIN_ID = "railgun19457/astrbot_plugin_qq_official_plus"
+QQ_OFFICIAL_PLUS_SERVICE_ID = "qq-official-api"
+QQ_MAPPING_SERVICE_UNAVAILABLE = (
+    "当前官机无法查询 QQ 映射，请确认 AstrBot 至少为 4.30.4，"
+    "并启用 QQ 官机增强 0.3.0 或以上版本。"
+)
 QQ_MAPPING_WAIT_SECONDS = 8.0
 QQ_MAPPING_RETRY_SECONDS = 1.0
 QQ_AUTO_MAPPING_SOURCES = {
@@ -232,22 +238,24 @@ class VelocityAuthPlugin(Star):
         timeout = min(QQ_MAPPING_WAIT_SECONDS, record.expires_at - time.time())
         if timeout <= 0:
             return "", ""
+        services = getattr(self.context, "service", None)
+        if services is None:
+            return "", QQ_MAPPING_SERVICE_UNAVAILABLE
+        from astrbot.api.star import ServiceUnavailableError
+
         try:
             async with asyncio.timeout(timeout):
                 while self.manager.can_claim_match(record):
-                    meta = self.context.get_registered_star(
-                        "astrbot_plugin_qq_official_plus"
-                    )
-                    api = (
-                        getattr(meta.star_cls, "public_api", None)
-                        if meta and meta.activated
-                        else None
-                    )
-                    get_mapping = getattr(api, "get_mapping", None)
-                    if not callable(get_mapping):
-                        return "", "当前官机无法查询 QQ 映射，请联系管理员启用 QQ 官机增强。"
                     try:
-                        mapping = await get_mapping(platform_id, openid)
+                        service = await services.require(
+                            QQ_OFFICIAL_PLUS_PLUGIN_ID,
+                            QQ_OFFICIAL_PLUS_SERVICE_ID,
+                            timeout=0,
+                        )
+                    except ServiceUnavailableError:
+                        return "", QQ_MAPPING_SERVICE_UNAVAILABLE
+                    try:
+                        mapping = await service.get_mapping(platform_id, openid)
                     except Exception:  # noqa: BLE001
                         logger.debug(
                             "[VelocityAuth] 查询官机 QQ 映射失败（平台实例 %s）",
@@ -255,12 +263,12 @@ class VelocityAuthPlugin(Star):
                             exc_info=True,
                         )
                         mapping = None
-                    if mapping is not None and mapping.status == "confirmed":
-                        trusted_source = mapping.source == "manual" or (
+                    if mapping is not None and mapping["status"] == "confirmed":
+                        trusted_source = mapping["source"] == "manual" or (
                             record.allow_auto_qq_mapping
-                            and mapping.source in QQ_AUTO_MAPPING_SOURCES
+                            and mapping["source"] in QQ_AUTO_MAPPING_SOURCES
                         )
-                        qq = mapping.qq.strip()
+                        qq = mapping["qq"].strip()
                         if trusted_source and qq.isascii() and qq.isdecimal():
                             return qq, ""
                     await asyncio.sleep(QQ_MAPPING_RETRY_SECONDS)

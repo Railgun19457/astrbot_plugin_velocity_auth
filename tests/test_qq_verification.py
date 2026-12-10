@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from astrbot.api.star import ServiceUnavailableError
 from astrbot_plugin_velocity_auth import main
 from astrbot_plugin_velocity_auth.core.config import load_settings
 from astrbot_plugin_velocity_auth.core.manager import ServerManager, ServerRuntime
@@ -44,12 +45,11 @@ def verification(tmp_path, monkeypatch, request):
     plugin.manager.register_code(template, CODE, 60)
 
     get_mapping = AsyncMock()
-    meta = SimpleNamespace(
-        activated=True,
-        star_cls=SimpleNamespace(public_api=SimpleNamespace(get_mapping=get_mapping)),
-    )
     plugin.context = SimpleNamespace(
-        get_registered_star=Mock(return_value=meta), send_message=AsyncMock()
+        service=SimpleNamespace(
+            require=AsyncMock(return_value=SimpleNamespace(get_mapping=get_mapping))
+        ),
+        send_message=AsyncMock(),
     )
     return plugin, client, get_mapping
 
@@ -90,10 +90,15 @@ def test_official_uses_verified_qq_and_replies_after_cancel(
     )
 
     async def run():
-        get_mapping.return_value = SimpleNamespace(
-            qq="10001", status="confirmed", source="manual"
-        )
+        get_mapping.return_value = {
+            "qq": "10001",
+            "status": "confirmed",
+            "source": "manual",
+        }
         await plugin.on_message(event)
+        plugin.context.service.require.assert_awaited_once_with(
+            "railgun19457/astrbot_plugin_qq_official_plus", "qq-official-api", timeout=0
+        )
         get_mapping.assert_awaited_once_with(event.get_platform_id(), openid)
         client.report_matched.assert_awaited_once_with(
             CODE, subject="10001", scope=group_id, display_name="Player"
@@ -111,8 +116,8 @@ def test_official_uses_verified_qq_and_replies_after_cancel(
     "mapping",
     [
         None,
-        SimpleNamespace(qq="10001", status="candidate", source="manual"),
-        SimpleNamespace(qq="10001", status="confirmed", source="avatar_match"),
+        {"qq": "10001", "status": "candidate", "source": "manual"},
+        {"qq": "10001", "status": "confirmed", "source": "avatar_match"},
     ],
 )
 def test_untrusted_mapping_keeps_code_available_to_onebot(verification, mapping):
@@ -156,7 +161,7 @@ def test_cancel_during_mapping_lookup_prevents_reporting(verification):
 
     async def cancel_during_lookup(*_):
         await plugin.manager.on_verify_cancel(client, CODE)
-        return SimpleNamespace(qq="10001", status="confirmed", source="manual")
+        return {"qq": "10001", "status": "confirmed", "source": "manual"}
 
     get_mapping.side_effect = cancel_during_lookup
     asyncio.run(plugin.on_message(event))
@@ -178,16 +183,47 @@ def test_fresh_automatic_mapping_is_retried_without_a_second_message(verificatio
     get_mapping.side_effect = [
         None,
         RuntimeError("temporary lookup failure"),
-        SimpleNamespace(qq="10001", status="candidate", source="avatar_match"),
-        SimpleNamespace(qq="10001", status="confirmed", source="avatar_match"),
+        {"qq": "10001", "status": "candidate", "source": "avatar_match"},
+        {"qq": "10001", "status": "confirmed", "source": "avatar_match"},
     ]
     asyncio.run(plugin.on_message(event))
 
     assert get_mapping.await_count == 4
+    assert plugin.context.service.require.await_count == 4
     client.report_matched.assert_awaited_once_with(
         CODE, subject="10001", scope="group-openid", display_name="Player"
     )
     event.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize("has_service_registry", [False, True])
+def test_unavailable_mapping_service_keeps_onebot_verification_available(
+    verification, has_service_registry
+):
+    plugin, client, get_mapping = verification
+    if has_service_registry:
+        plugin.context.service.require.side_effect = ServiceUnavailableError("missing")
+    else:
+        del plugin.context.service
+    official = message(
+        "qq_official_webhook",
+        OFFICIAL_C2C_UMO,
+        "private-openid",
+        author=SimpleNamespace(user_openid="private-openid"),
+    )
+    onebot = message("aiocqhttp", ONEBOT_UMO, "10001", group_id="123456")
+
+    async def run():
+        await plugin.on_message(official)
+        client.report_matched.assert_not_awaited()
+        get_mapping.assert_not_awaited()
+        assert "QQ 官机增强" in official.send.await_args.args[0].chain[0].text
+        await plugin.on_message(onebot)
+        client.report_matched.assert_awaited_once_with(
+            CODE, subject="10001", scope="123456", display_name="Player"
+        )
+
+    asyncio.run(run())
 
 
 def test_mapping_wait_stops_at_code_expiry(verification, monkeypatch):
