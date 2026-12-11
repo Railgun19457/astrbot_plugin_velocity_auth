@@ -4,9 +4,10 @@
     "short_desc": "群内验证、账号查询与账号管理后台",
     "desc": "连接 VelocityAuth 的 Bot 通道：群内验证码验证、账号信息与统计查询，并提供 WebUI 账号管理后台。"
   },
-  "pages": {
+  "views": {
     "dashboard": {
       "title": "VelocityAuth 管理台",
+      "description": "查看服务器统计与审计日志，管理玩家账号。",
       "refresh": "刷新",
       "search": "搜索",
       "nav": {

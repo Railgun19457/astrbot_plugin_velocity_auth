@@ -1,6 +1,6 @@
 # VelocityAuth 验证
 
-连接 VelocityAuth（Velocity 插件），在群里完成验证码验证，并提供玩家信息与服务器统计查询。
+连接 VelocityAuth（Velocity 插件），在群里完成验证码验证，并提供玩家信息与服务器统计查询。需要 AstrBot 4.30.0 或更高版本。
 
 ![:name](https://count.getloli.com/@astrbot_plugin_velocity_auth?name=astrbot_plugin_velocity_auth&theme=moebooru&padding=7&offset=0&align=top&scale=1&pixelated=1&darkmode=auto)
 
@@ -38,7 +38,7 @@
 
 ## 管理后台
 
-插件在 AstrBot WebUI 里注册了一个页面（`pages/dashboard`），入口在插件详情页的「页面」标签。
+插件在 AstrBot WebUI 中声明了一个视图（`views/dashboard`），可从插件详情页的「插件行为 → 页面」打开。
 进入 WebUI 本身已经过认证，页面不再单独要求登录。
 
 | 页面 | 内容 |

@@ -21,7 +21,7 @@ export function syncContext(context) {
 /**
  * 翻译页面文案。
  *
- * @param {string} key 相对 `pages.dashboard` 的点路径
+ * @param {string} key 相对 `views.dashboard` 的点路径
  * @param {string} fallback 插件 i18n 无对应条目时的回退文案
  * @param {Record<string, unknown>} vars `{name}` 占位符的取值
  * @returns {string} 解析后的文案
@@ -32,7 +32,7 @@ export function t(key, fallback = "", vars = {}) {
   try {
     const bridge = getBridge();
     if (typeof bridge.t === "function") {
-      text = bridge.t(`pages.dashboard.${key}`, fallback) || fallback;
+      text = bridge.t(`views.dashboard.${key}`, fallback) || fallback;
     }
   } catch {
     text = fallback;

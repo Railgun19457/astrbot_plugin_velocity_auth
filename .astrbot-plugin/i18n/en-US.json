@@ -4,9 +4,10 @@
     "short_desc": "In-group verification, account lookup and admin dashboard",
     "desc": "Connects to the VelocityAuth bot channel: in-group code verification, account and stats lookup, plus a WebUI account admin dashboard."
   },
-  "pages": {
+  "views": {
     "dashboard": {
       "title": "VelocityAuth Admin",
+      "description": "View server statistics and audit logs, and manage player accounts.",
       "refresh": "Refresh",
       "search": "Search",
       "nav": {

@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "../pages/dashboard",
+    outDir: "../views/dashboard",
     emptyOutDir: true,
     // 单页单包，便于在沙箱 iframe 里加载
     chunkSizeWarningLimit: 1500,
